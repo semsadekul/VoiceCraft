@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     preferred_engine: str = "groq"  # "groq" or "gemini"
     hotkey: str = "right_ctrl"  # Dedicated Right Ctrl hotkey
     dictation_mode: str = "hands_free"  # "hands_free" (tap key to toggle) or "push_to_talk" (hold key)
-    silence_auto_stop_sec: float = 3.5  # seconds of silence to auto-stop in hands-free mode (0 = disabled/manual tap)
+    silence_auto_stop_sec: float = 1.5  # seconds of silence to auto-stop in hands-free mode (0 = disabled/manual tap)
     language: str = "en"
     hud_style: str = "bars"  # listening animation: "bars", "wave" (Aurora Wave), or "dots" (LED Matrix)
     text_cleanup: bool = False  # default OFF: Raw verbatim word-for-word speech input (no LLM rewriting)

@@ -2,7 +2,7 @@
 Groq client — Speech-to-text + Text cleanup via Groq Cloud API.
 
 Uses the official `groq` Python SDK which supports both audio
-transcriptions (`whisper-large-v3-turbo`) and chat completions
+transcriptions (`whisper-large-v3`) and chat completions
 (`openai/gpt-oss-20b`) from a single client instance.
 
 All I/O is via HTTPS — zero local models, zero model downloads.
@@ -16,7 +16,7 @@ from groq import Groq, APIError, APIStatusError
 class GroqClient:
     """Thin wrapper around the Groq SDK for dictation workflows."""
 
-    STT_MODEL = "whisper-large-v3-turbo"
+    STT_MODEL = "whisper-large-v3"
     CLEANUP_MODEL = "qwen/qwen3.8-27b"  # Fast sub-100ms LPU completion on Groq
 
     def __init__(self, api_key: str) -> None:

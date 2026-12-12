@@ -559,8 +559,8 @@ class SettingsDialog(QDialog):
         self.silence_combo = QComboBox()
         self.silence_combo.addItems(
             [
-                "2.0 Seconds (Fast)",
-                "3.5 Seconds (Recommended)",
+                "1.5 Seconds (Recommended)",
+                "3.5 Seconds",
                 "5.0 Seconds (Long Pauses)",
                 "Disabled (Manual Tap Only)",
             ]
@@ -632,8 +632,8 @@ class SettingsDialog(QDialog):
         mode_idx = 1 if self.settings.dictation_mode == "push_to_talk" else 0
         self.mode_combo.setCurrentIndex(mode_idx)
 
-        silence_map = {2.0: 0, 3.5: 1, 5.0: 2, 0.0: 3}
-        silence_idx = silence_map.get(self.settings.silence_auto_stop_sec, 1)
+        silence_map = {1.5: 0, 3.5: 1, 5.0: 2, 0.0: 3}
+        silence_idx = silence_map.get(self.settings.silence_auto_stop_sec, 0)
         self.silence_combo.setCurrentIndex(silence_idx)
 
         current = HOTKEY_LABELS.get(self.settings.hotkey, "Right Alt")
@@ -676,8 +676,8 @@ class SettingsDialog(QDialog):
         self.settings.dictation_mode = "push_to_talk" if self.mode_combo.currentIndex() == 1 else "hands_free"
         self.settings.input_device = self.mic_combo.currentData() or ""
 
-        silence_vals = {0: 2.0, 1: 3.5, 2: 5.0, 3: 0.0}
-        self.settings.silence_auto_stop_sec = silence_vals.get(self.silence_combo.currentIndex(), 3.5)
+        silence_vals = {0: 1.5, 1: 3.5, 2: 5.0, 3: 0.0}
+        self.settings.silence_auto_stop_sec = silence_vals.get(self.silence_combo.currentIndex(), 1.5)
 
         label = self.hotkey_combo.currentText()
         self.settings.hotkey = HOTKEY_MAP.get(label, "right_alt")

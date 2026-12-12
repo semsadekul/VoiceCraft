@@ -204,8 +204,8 @@ class AudioRecorder:
         abs_samples = np.abs(raw_samples.flatten())
         non_silent_indices = np.where(abs_samples > 80)[0]
         if len(non_silent_indices) > 0:
-            start_idx = max(0, non_silent_indices[0] - 800)  # keep 50ms padding
-            end_idx = min(len(raw_samples), non_silent_indices[-1] + 800)
+            start_idx = max(0, non_silent_indices[0] - 3200)  # keep 200ms padding so soft first/last consonants are not clipped
+            end_idx = min(len(raw_samples), non_silent_indices[-1] + 3200)
             samples = raw_samples[start_idx:end_idx]
         else:
             samples = raw_samples

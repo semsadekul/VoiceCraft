@@ -28,9 +28,9 @@ Created by **Sadekul** ([semsadekul@gmail.com](mailto:semsadekul@gmail.com)).
 
 ## ✨ Features
 
-- ⚡ **Fast Cloud Transcription**: Uses Groq's `whisper-large-v3-turbo` for speech-to-text. If a Gemini API key is also configured, Gemini 2.5 Flash is used automatically as a fallback (or as the primary engine, selectable in Settings).
+- ⚡ **Fast Cloud Transcription**: Uses Groq's `whisper-large-v3` for speech-to-text. If a Gemini API key is also configured, Gemini 2.5 Flash is used automatically as a fallback (or as the primary engine, selectable in Settings).
 - 🎤 **Dedicated `Right Ctrl` Hotkey**: Two modes:
-  - **Hands-free** (default): tap to start, tap again to stop — or stop automatically after a configurable silence (2 s / 3.5 s / 5 s / off).
+  - **Hands-free** (default): tap to start, tap again to stop — or stop automatically after a configurable silence (1.5 s / 3.5 s / 5 s / off).
   - **Push-to-talk**: hold to record, release to transcribe.
   - Holding the key or using it in shortcuts (like Right Ctrl+C) won't trigger dictation by accident.
 - 🎨 **Listening Bar**: A thin 210 × 34 px bar at the bottom of the screen with bars that ripple outward from the centre as you speak. Two other styles (Aurora Wave, LED Matrix) are available in Settings. It shows "Transcribing…", "Done" or "Error", then fades out. You can drag it.
@@ -140,7 +140,7 @@ English, Turkish, Spanish, French and German.
 - **GUI Overlay & System Tray**: PySide6 (`QSystemTrayIcon`, frameless `QPainter` `HUDPill` window)
 - **Hotkey**: `pynput` global keyboard listener, bridged to the Qt thread via signals
 - **Audio Engine**: `sounddevice` + `numpy`. Records 16 kHz mono PCM in RAM, detects silence from RMS level, trims leading/trailing silence (keeping ~50 ms padding), and builds the WAV in memory
-- **STT Engines**: `groq` SDK (`whisper-large-v3-turbo`, with vocabulary prompt) and Gemini 2.5 Flash via REST, run in a background `QThread` with automatic fallback between them
+- **STT Engines**: `groq` SDK (`whisper-large-v3`, with vocabulary prompt) and Gemini 2.5 Flash via REST, run in a background `QThread` with automatic fallback between them
 - **Paste Engine**: `win32clipboard` + `pynput` keyboard simulation
 - **Settings**: Pydantic BaseSettings (`.env`) + Windows Credential Manager (`keyring`) for API keys
 

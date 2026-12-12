@@ -48,7 +48,7 @@ class TestVoiceCraft(unittest.TestCase):
     def test_groq_client_init(self):
         from groq_client import GroqClient
         client = GroqClient(api_key="test_key_123")
-        self.assertEqual(client.STT_MODEL, "whisper-large-v3-turbo")
+        self.assertEqual(client.STT_MODEL, "whisper-large-v3")
 
     def test_gemini_client_init(self):
         from gemini_client import GeminiClient

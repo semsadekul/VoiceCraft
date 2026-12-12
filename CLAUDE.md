@@ -30,10 +30,10 @@ Flat module layout; `app.py` wires everything together.
 - **sounddevice callback thread** — `AudioRecorder` appends int16 chunks to an in-RAM buffer under a lock and tracks RMS-based silence (`level < 0.018`). The stream itself is opened on a short-lived daemon thread so `start()` never blocks the GUI; it retries after re-initializing PortAudio on failure.
 - **`DictationWorker` (QThread)** — calls `client.dictate(...)` on each configured engine in order (preferred engine first, the other as fallback), then emits `finished`/`error` back to the main thread.
 
-**Pipeline:** hotkey → `_start_recording` → `AudioRecorder.start` → stop (tap, PTT release, or silence) → `get_wav_bytes()` (trims leading/trailing samples with |amplitude| ≤ 80, keeping 800 samples of padding, then writes a 16 kHz mono WAV header by hand with `struct`) → skip if < 0.4 s → `DictationWorker` → `_on_transcription_done` filters known Whisper silence hallucinations ("thank you", "thanks for watching", …) → `paste_engine.paste_text`.
+**Pipeline:** hotkey → `_start_recording` → `AudioRecorder.start` → stop (tap, PTT release, or silence) → `get_wav_bytes()` (trims leading/trailing samples with |amplitude| ≤ 80, keeping 3200 samples (200 ms) of padding, then writes a 16 kHz mono WAV header by hand with `struct`) → skip if < 0.4 s → `DictationWorker` → `_on_transcription_done` filters known Whisper silence hallucinations ("thank you", "thanks for watching", …) → `paste_engine.paste_text`.
 
 **Engine clients** share a duck-typed interface: `transcribe()`, `cleanup_text()`, `dictate(wav_bytes, language, cleanup, model, custom_vocab)`.
-- `groq_client.GroqClient` — official `groq` SDK, `whisper-large-v3-turbo`. Custom vocab is passed as the Whisper `prompt`, truncated to ≤800 chars at a comma boundary (Groq rejects >896); on HTTP 400 it retries without the prompt. Optional LLM cleanup via chat completions falls back to the raw transcript on any error.
+- `groq_client.GroqClient` — official `groq` SDK, `whisper-large-v3`. Custom vocab is passed as the Whisper `prompt`, truncated to ≤800 chars at a comma boundary (Groq rejects >896); on HTTP 400 it retries without the prompt. Optional LLM cleanup via chat completions falls back to the raw transcript on any error.
 - `gemini_client.GeminiClient` — raw `requests` POST to the `generativelanguage.googleapis.com` REST endpoint with base64 inline audio (`gemini-2.5-flash`).
 - `text_cleanup` defaults to **off**: output is meant to be verbatim.
 
