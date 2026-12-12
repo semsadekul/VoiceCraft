@@ -76,10 +76,13 @@ from settings_manager import (
     load_api_key,
     save_custom_vocab,
 )
-from audio_engine import AudioRecorder, get_input_devices
+from audio_engine import SAMPLE_RATE, AudioRecorder, get_input_devices
 from groq_client import GroqClient
 from gemini_client import GeminiClient
 from paste_engine import paste_text
+
+# Hands-free: a pause this long pastes the phrase spoken so far while recording continues.
+PHRASE_PAUSE_SEC = 0.7
 
 # ── Logging ───────────────────────────────────────────────────────
 logger.remove()
@@ -801,6 +804,8 @@ class MainWindow(QMainWindow):
         self._hotkey_down = False  # True while Right Ctrl is physically held (ignores OS key-repeat)
         self._combo_used = False  # Another key was pressed while Right Ctrl was held (e.g. RCtrl+C)
         self._pending_jobs: deque[dict] = deque()  # Dictations waiting for the current worker
+        self._phrases_sent = 0  # phrases queued so far in the current dictation
+        self._current_prefix = ""  # text pasted before the running worker's result
 
         # Thread-safe hotkey bridge
         self.hotkey_bridge = HotkeyBridge()
@@ -971,21 +976,19 @@ class MainWindow(QMainWindow):
             self.hotkey_bridge.toggle_recording.emit()
 
     def _check_auto_stop(self) -> None:
-        """Check if silence duration exceeds auto-stop threshold in hands-free mode."""
-        if self.settings.silence_auto_stop_sec <= 0:
-            return  # Manual tap mode enabled: never auto-stop while speaking!
+        """Hands-free only: auto-stop after long silence, or paste the phrase so far at a short pause."""
+        # Not in push-to-talk: the simulated Ctrl+V while Right Ctrl is held would count as a combo and cancel.
+        if self.settings.dictation_mode != "hands_free" or not self.recorder.is_recording():
+            return
 
-        if (
-            self.settings.dictation_mode == "hands_free"
-            and self.recorder.is_recording()
-            and self.recorder.has_spoken()
-            and self.recorder.get_silence_duration() >= self.settings.silence_auto_stop_sec
-        ):
-            logger.info(
-                "Silence auto-stop triggered after {:.1f}s silence",
-                self.recorder.get_silence_duration(),
-            )
+        silence = self.recorder.get_silence_duration()
+        auto_stop = self.settings.silence_auto_stop_sec  # 0 = manual tap only, never auto-stop
+        if 0 < auto_stop <= silence and self.recorder.has_spoken():
+            logger.info("Silence auto-stop triggered after {:.1f}s silence", silence)
             self._stop_and_transcribe()
+        elif silence >= PHRASE_PAUSE_SEC and self.recorder.phrase_has_speech():
+            logger.info("Pause of {:.1f}s -> pasting phrase while still listening", silence)
+            self._transcribe_new_audio()
 
     @Slot()
     def _toggle_recording(self) -> None:
@@ -1012,6 +1015,7 @@ class MainWindow(QMainWindow):
             return
         self.hud.show_state(HUDState.LISTENING)
         QApplication.processEvents()
+        self._phrases_sent = 0
         self.recorder.start()
         logger.debug("Recording started — full context capture active")
 
@@ -1024,15 +1028,21 @@ class MainWindow(QMainWindow):
         self.recorder.stop()
         self.hud.set_state(HUDState.PROCESSING)
         logger.debug("Recording stopped, executing high-accuracy transcription...")
+        self._transcribe_new_audio()
 
+    def _transcribe_new_audio(self) -> None:
+        """Queue the audio not yet sent (one phrase at a pause, or the rest at stop) for transcription."""
+        is_continuation = self._phrases_sent > 0
+        had_speech = self.recorder.phrase_has_speech()
         wav_bytes = self.recorder.get_wav_bytes()
-        duration = self.recorder.get_sample_duration()
+        duration = max(0, len(wav_bytes) - 44) / (SAMPLE_RATE * 2)  # 44-byte header, int16 mono
         logger.debug("WAV generated: {} bytes ({:.2f}s)", len(wav_bytes), duration)
 
-        # Ignore short recordings (< 0.4s) or empty bytes
-        if duration < 0.4 or len(wav_bytes) < 100:
-            self.hud.set_state(HUDState.IDLE)
-            logger.info("Recording too short ({:.2f}s), skipping", duration)
+        # Ignore short audio, and trailing silence after phrases already pasted (Whisper hallucinates on it)
+        if duration < 0.4 or (is_continuation and not had_speech):
+            if not self.recorder.is_recording() and not (self.worker and self.worker.isRunning()):
+                self.hud.set_state(HUDState.DONE if is_continuation else HUDState.IDLE)
+            logger.info("No new speech ({:.2f}s), skipping", duration)
             return
 
         if not self.groq_client and not self.gemini_client:
@@ -1051,7 +1061,9 @@ class MainWindow(QMainWindow):
             language=self.settings.language,
             cleanup=self.settings.text_cleanup,
             custom_vocab=self.settings.custom_vocab,
+            prefix=" " if is_continuation else "",  # space between phrases of one dictation
         )
+        self._phrases_sent += 1
         if self.worker is not None and self.worker.isRunning():
             # Previous dictation still in flight: queue so results paste in spoken order
             # and we never drop the reference to a running QThread.
@@ -1061,6 +1073,7 @@ class MainWindow(QMainWindow):
         self._launch_worker(job)
 
     def _launch_worker(self, job: dict) -> None:
+        self._current_prefix = job.pop("prefix")  # workers run one at a time, so this matches the result
         worker = DictationWorker(**job)
         worker.result_ready.connect(self._on_transcription_done)
         worker.error.connect(self._on_transcription_error)
@@ -1077,7 +1090,8 @@ class MainWindow(QMainWindow):
         if finished_worker is not None:
             finished_worker.deleteLater()
         if self._pending_jobs:
-            self.hud.show_state(HUDState.PROCESSING)
+            if not self.recorder.is_recording():  # keep the listening HUD while still dictating
+                self.hud.show_state(HUDState.PROCESSING)
             self._launch_worker(self._pending_jobs.popleft())
 
     @Slot(str)
@@ -1113,11 +1127,12 @@ class MainWindow(QMainWindow):
             or any(lowered.startswith(h) for h in ["subtitles by", "amara.org", "thanks for watching", "thank you for watching"])
         ):
             logger.info("Discarded STT hallucination transcript: {!r}", text)
-            self.hud.set_state(HUDState.IDLE)
+            if not self.recorder.is_recording():  # don't hide the HUD mid-recording
+                self.hud.set_state(HUDState.IDLE)
             return
 
         logger.debug("Got transcript: {!r}", cleaned[:80])
-        paste_text(cleaned)
+        paste_text(self._current_prefix + cleaned)
         if not self.recorder.is_recording():  # don't hide the HUD mid-recording
             self.hud.show_state(HUDState.DONE)
 

@@ -56,6 +56,8 @@ class AudioRecorder:
         self._recording_thread: Optional[threading.Thread] = None
         self._silence_duration: float = 0.0
         self._speech_detected: bool = False
+        self._taken_samples: int = 0  # samples already handed out by get_wav_bytes() this session
+        self._phrase_has_speech: bool = False  # speech heard since the last get_wav_bytes()
 
     def set_device(self, device: int | str | None) -> None:
         with self._lock:
@@ -103,6 +105,8 @@ class AudioRecorder:
             self._recording = True
             self._silence_duration = 0.0
             self._speech_detected = False
+            self._taken_samples = 0
+            self._phrase_has_speech = False
 
         def _callback(indata, frames, time_info, status):
             if not self._recording:
@@ -124,6 +128,7 @@ class AudioRecorder:
                 else:
                     self._silence_duration = 0.0
                     self._speech_detected = True
+                    self._phrase_has_speech = True
 
         def _init_stream():
             dev_idx = self._resolve_device()
@@ -189,16 +194,23 @@ class AudioRecorder:
 
     def get_wav_bytes(self) -> bytes:
         """
-        Assemble all captured PCM into a valid WAV container (BytesIO → bytes).
+        Assemble PCM captured since the previous call into a valid WAV container (BytesIO → bytes).
+
+        Each call hands out only new audio, so hands-free mode can transcribe phrase by
+        phrase while recording continues; the final call after stop() returns the rest.
 
         WAV header: RIFF → fmt → fact (optional) → data → wavewr
         """
-        if not self._buffer:
+        with self._lock:
+            if not self._buffer:
+                return self._empty_wav_header()
+            all_samples = np.concatenate(self._buffer, axis=0)
+            raw_samples = all_samples[self._taken_samples:]
+            self._taken_samples = len(all_samples)
+            self._phrase_has_speech = False
+        if len(raw_samples) == 0:
             return self._empty_wav_header()
 
-        # Concatenate all frames
-        raw_samples = np.concatenate(self._buffer, axis=0)
-        
         # Local CPU Audio Normalization & Silence Trimming
         # 1. Trim leading and trailing silence
         abs_samples = np.abs(raw_samples.flatten())
@@ -241,47 +253,6 @@ class AudioRecorder:
 
         buf.seek(0)
         return buf.read()
-
-    def get_wav_bytes_slice(self, start_sample: int = 0) -> tuple[bytes, int]:
-        """
-        Assemble newly recorded PCM starting from start_sample into a valid WAV container.
-
-        Returns (wav_bytes, new_start_sample_index).
-        """
-        with self._lock:
-            if not self._buffer:
-                return self._empty_wav_header(), start_sample
-            samples = np.concatenate(self._buffer, axis=0)
-
-        total_samples = len(samples)
-        if start_sample >= total_samples:
-            return self._empty_wav_header(), start_sample
-
-        new_samples = samples[start_sample:]
-        num_samples = len(new_samples)
-        byte_rate = SAMPLE_RATE * CHANNELS * 2
-        block_align = CHANNELS * 2
-        data_size = num_samples * block_align
-        chunk_size = 36 + data_size
-
-        buf = io.BytesIO()
-        buf.write(b"RIFF")
-        buf.write(struct.pack("<I", chunk_size))
-        buf.write(b"WAVE")
-        buf.write(b"fmt ")
-        buf.write(struct.pack("<I", 16))
-        buf.write(struct.pack("<H", 1))
-        buf.write(struct.pack("<H", CHANNELS))
-        buf.write(struct.pack("<I", SAMPLE_RATE))
-        buf.write(struct.pack("<I", byte_rate))
-        buf.write(struct.pack("<H", block_align))
-        buf.write(struct.pack("<H", 16))
-        buf.write(b"data")
-        buf.write(struct.pack("<I", data_size))
-        buf.write(new_samples.tobytes())
-
-        buf.seek(0)
-        return buf.read(), total_samples
 
     @staticmethod
     def _empty_wav_header() -> bytes:
@@ -335,3 +306,8 @@ class AudioRecorder:
         """Return True if user speech has been detected during this session."""
         with self._lock:
             return self._speech_detected
+
+    def phrase_has_speech(self) -> bool:
+        """Return True if speech was heard since the last get_wav_bytes() call."""
+        with self._lock:
+            return self._phrase_has_speech

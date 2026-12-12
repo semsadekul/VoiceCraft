@@ -26,6 +26,21 @@ class TestVoiceCraft(unittest.TestCase):
         self.assertTrue(len(wav_bytes_with_data) > 100)
         self.assertAlmostEqual(recorder.get_sample_duration(), 1.0, places=2)
 
+    def test_audio_engine_hands_out_only_new_audio(self):
+        from audio_engine import AudioRecorder
+        recorder = AudioRecorder()
+        speech = np.full((16000, 1), 1000, dtype=np.int16)  # 1 s, loud enough to survive trimming
+        recorder._buffer = [speech]
+        recorder._phrase_has_speech = True
+        first = recorder.get_wav_bytes()
+        self.assertEqual(len(first) - 44, 16000 * 2)
+        self.assertFalse(recorder.phrase_has_speech())
+
+        recorder._buffer.append(speech[:8000])  # 0.5 s more after the "pause"
+        second = recorder.get_wav_bytes()
+        self.assertEqual(len(second) - 44, 8000 * 2)  # only the new half second, not the whole buffer
+        self.assertEqual(len(recorder.get_wav_bytes()), 44)  # nothing new -> empty WAV
+
     def test_audio_engine_silence_tracking(self):
         from audio_engine import AudioRecorder
         recorder = AudioRecorder()
